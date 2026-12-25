@@ -700,7 +700,14 @@ function buildScene() {
     scene.add(h); clickables.push(h);
   });
   // 地块 + 住宅
-  const plotPos = (i) => [(i % 6 - 2.5) * 5.6, i < 6 ? 6.4 : i < 12 ? 11.6 : -11.8];
+  // 房屋规划v2：三条弧形街道环抱广场，房子门朝广场/街道，错落排布留花园
+  const plotPos = (i) => {
+    const row = Math.floor(i / 6), col = i % 6;
+    const radii = [10.5, 15.5, 12.5];
+    const spans = [[-1.15, 1.15], [-1.25, 1.25], [Math.PI - 1.05, Math.PI + 1.05]];
+    const a = spans[row][0] + (spans[row][1] - spans[row][0]) * (col / 5);
+    return [Math.sin(a) * radii[row], Math.cos(a) * radii[row]];
+  };
   const occupied = new Set(town.residents.map((r) => r.plotIndex));
   for (let i = 0; i < town.plots; i++) {
     const [x, z] = plotPos(i);
@@ -785,12 +792,12 @@ function buildScene() {
     const [x, z] = plotPos(plotIdx);
     const h = residentHouse(r, i);
     h.position.set(x, 0, z);
-    if (z > 0) h.rotation.y = Math.PI; // 门朝主路（商业街/田园区朝北，居民区朝南）
+    h.rotation.y = Math.atan2(-x, -z); // 门朝广场
     // 门口小路牌：门牌号
     const plate = new THREE.Group();
-    const front = z > 0 ? -1 : 1;
-    plate.position.set(x + 1.55, 0, z + front * 2.25);
-    plate.rotation.y = z > 0 ? Math.PI : 0;
+    const fl = Math.hypot(x, z) || 1;
+    plate.position.set(x - x / fl * 2.4 + 1.2, 0, z - z / fl * 2.4);
+    plate.rotation.y = Math.atan2(-x, -z);
     plate.add(cyl(.045, .055, .85, 0x6b4226, 0, .42, 0));
     const pb = signBoard(`${zz.name}${slot + 1}号`, 1.15, zz.signBg, "#ffffff");
     pb.position.y = 1.02; plate.add(pb);
