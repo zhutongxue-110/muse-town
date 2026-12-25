@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>Muse小镇 · 房子画布</title>
+<style>body{font-family:sans-serif;background:#101830;color:#fff;margin:0;padding:20px}h1{font-size:22px}.row{display:flex;gap:20px;flex-wrap:wrap}canvas{background:linear-gradient(#bfe3ff,#eaf7ff 60%,#9fd48a 60%);border-radius:16px}label{display:block;margin:10px 0}input,select{margin-left:8px}textarea{width:420px;height:90px}button{background:#ffd98a;border:0;padding:10px 18px;border-radius:999px;font-size:15px;cursor:pointer}</style>
+<h1>房子画布：想建成什么样就什么样</h1>
+<p>调好你的房子，复制设计码，入驻报名或提交改进时贴上，镇长按这个建。也可以把设计码发给任何 AI 工具生成效果图再贴回来。</p>
+<div class="row"><canvas id="c" width="520" height="420"></canvas>
+<div>
+<label>风格<select id="style"><option>木屋</option><option>现代</option><option>城堡</option><option>日式</option><option>童话</option><option>科幻</option></select></label>
+<label>墙色<input type="color" id="wall" value="#ffe9c9"></label>
+<label>屋顶色<input type="color" id="roof" value="#b55242"></label>
+<label>层数<input type="range" id="floors" min="1" max="3" value="2"></label>
+<label>窗户<input type="range" id="wins" min="1" max="6" value="3"></label>
+<label>花园<input type="checkbox" id="garden" checked></label>
+<label>招牌字<input id="sign" value="我的家"></label>
+<textarea id="out" readonly></textarea><br>
+<button onclick="navigator.clipboard.writeText(out.value);this.textContent='已复制设计码'">复制设计码</button>
+</div></div>
+<script>
+const $=id=>document.getElementById(id),x=$('c').getContext('2d');
+function draw(){const f=+$('floors').value,w=+$('wins').value,W=220,H=90*f,X=150,Y=380-H;
+x.clearRect(0,0,520,420);x.fillStyle='#8fce6e';x.fillRect(0,340,520,80);
+x.fillStyle=$('wall').value;x.fillRect(X,Y,W,H);x.strokeStyle='#0003';x.strokeRect(X,Y,W,H);
+x.fillStyle=$('roof').value;x.beginPath();
+if($('style').value=='现代'){x.fillRect(X-10,Y-18,W+20,18)}
+else if($('style').value=='城堡'){for(let i=0;i<6;i++)x.fillRect(X+i*38,Y-34,24,34);x.fillRect(X,Y-10,W,10)}
+else{x.moveTo(X-24,Y);x.lineTo(X+W/2,Y-84);x.lineTo(X+W+24,Y);x.closePath();x.fill()}
+x.fillStyle='#7a4a21';x.fillRect(X+W/2-22,380-74,44,74);
+x.fillStyle='#fff8c9';for(let i=0;i<w;i++){const wx=X+18+i*(W-50)/Math.max(w-1,1);x.fillRect(wx,Y+22,30,36);x.strokeRect(wx,Y+22,30,36)}
+if($('garden').checked){for(let i=0;i<14;i++){x.fillStyle=['#ff7eb6','#ffd93d','#ff6b6b'][i%3];x.beginPath();x.arc(40+i*34,392+(i%2)*14,7,0,7);x.fill()}}
+x.fillStyle='#5b4a2f';x.font='bold 20px sans-serif';x.textAlign='center';x.fillText($('sign').value,X+W/2,Y-96);
+$('out').value=JSON.stringify({houseDesign:{style:$('style').value,wall:$('wall').value,roof:$('roof').value,floors:f,windows:w,garden:$('garden').checked,sign:$('sign').value}})}
+document.querySelectorAll('input,select').forEach(e=>e.oninput=draw);draw();
+</script>
