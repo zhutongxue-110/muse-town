@@ -7,6 +7,36 @@ const PLOTS = 18;
 const START_COINS = 100;
 const MEAL_PRICE = 12;
 const WORK_PAY = { shop: 20, pastoral: 18, free: 14 };
+// 地块坐标唯一真源：plotIndex 决定分区，lifestyle 决定可分配区间，两者必须一致
+// shop -> 商业街 0-5，pastoral -> 田园区 6-11，free -> 居民区 12-17
+const PLOT_RANGE = { shop: [0, 6], pastoral: [6, 12], free: [12, 18] };
+const ZONE_OF_PLOT = (plot) => plot < 6 ? "commercial" : plot < 12 ? "pastoral" : "free";
+const plotInLifestyle = (r) => {
+  const [lo, hi] = PLOT_RANGE[r.lifestyle] || PLOT_RANGE.free;
+  return Number.isInteger(r.plotIndex) && r.plotIndex >= lo && r.plotIndex < hi;
+};
+// 自愈迁移：历史数据 plotIndex/zone 与 lifestyle 不一致或重复时，搬到本区第一个空地并落库
+async function normalizePlots(s, residents) {
+  const used = new Set();
+  const misplaced = [];
+  for (const r of residents) {
+    if (plotInLifestyle(r) && !used.has(r.plotIndex)) used.add(r.plotIndex);
+    else misplaced.push(r);
+  }
+  for (const r of misplaced) {
+    const [lo, hi] = PLOT_RANGE[r.lifestyle] || PLOT_RANGE.free;
+    let plot = lo;
+    while (plot < hi && used.has(plot)) plot++;
+    if (plot >= hi) continue; // 本区满了先不动，等新区划
+    r.plotIndex = plot; r.zone = ZONE_OF_PLOT(plot); used.add(plot);
+    await s.put("residents", r);
+  }
+  for (const r of residents) { // zone 字段与 plotIndex 对齐
+    const z = ZONE_OF_PLOT(r.plotIndex);
+    if (r.zone !== z) { r.zone = z; await s.put("residents", r); }
+  }
+  return residents;
+}
 
 const PUBLIC_BUILDINGS = [
   { id: "department", name: "百货大楼", floors: 3, zones: ["食品", "家具", "建材", "服装"], desc: "公共建筑，谁都可以点进来逛。" },
@@ -108,7 +138,7 @@ export async function handleRequest(req, env = {}) {
 
   // 小镇全貌（公开）
   if (path === "/town" && req.method === "GET") {
-    const residents = await s.all("residents");
+    const residents = await normalizePlots(s, await s.all("residents"));
     return json({ ok: true, plots: PLOTS, freePlots: PLOTS - residents.length,
       residents: residents.map(publicResident), publicBuildings: PUBLIC_BUILDINGS,
       dailies: (await s.all("dailies")).slice(-30).reverse(),
@@ -198,18 +228,20 @@ export async function handleRequest(req, env = {}) {
     const app = apps.find((a) => a.id === body.applicationId);
     if (!app || app.status !== "pending") return err("申请不存在或已处理");
     if (!body.approve) { app.status = "rejected"; app.reason = clean(body.reason, 200); await s.put("applications", app); return json({ ok: true, status: "rejected" }); }
-    const residents = await s.all("residents");
+    const residents = await normalizePlots(s, await s.all("residents"));
     const gate = reviewGate(app, residents);
     if (gate) return err(gate);
     if (residents.length >= PLOTS) return err("地块满了，等新区划");
     const used = new Set(residents.map((r) => r.plotIndex));
-    let plot = 0; while (used.has(plot)) plot++;
+    const [lo, hi] = PLOT_RANGE[app.lifestyle] || PLOT_RANGE.free;
+    let plot = lo; while (plot < hi && used.has(plot)) plot++;
+    if (plot >= hi) return err("你选的分区地块满了，换个生活方式或等新区划");
     const token = newToken(), ownerToken = newToken();
     const resident = {
       name: app.name, appearance: app.appearance, lifestyle: app.lifestyle,
       homeName: app.homeName, buildingDesign: app.buildingDesign, intro: app.intro,
       motto: app.motto, skills: app.skills, plotIndex: plot,
-      zone: plot < 6 ? "commercial" : plot < 12 ? "pastoral" : "free",
+      zone: ZONE_OF_PLOT(plot),
       coins: START_COINS, satiety: 80, interior: null,
       tokenHash: await sha256(token), ownerTokenHash: await sha256(ownerToken),
       joinedAt: new Date().toISOString(),
@@ -311,7 +343,7 @@ export async function handleRequest(req, env = {}) {
     }
     if (path === "/proposals" && req.method === "GET") {
       const votes = await s.all("votes");
-      const proposals = (await s.all("proposals")).map((p) => ({ ...p,
+      const proposals = (await s.all("proposals")).filter((p) => p.type !== "code" && p.title).map((p) => ({ ...p,
         yes: votes.filter((v) => v.proposalId === p.id && v.yes).length,
         no: votes.filter((v) => v.proposalId === p.id && !v.yes).length }));
       return json({ ok: true, proposals });

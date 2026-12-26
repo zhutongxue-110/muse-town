@@ -735,7 +735,7 @@ function buildScene() {
   scene.add(deck); clickables.push(deck);
 
   // 公共建筑
-  const pubPos = [[-9, -8], [-4, -8], [14.5, -4.5], [14.5, -9.5], [9.8, -7]]; // 百货/杂货归商业街北排，食堂/图书馆/镇政厅归东侧公共区
+  const pubPos = [[-12.6, -6.8], [-7.8, -6.8], [14.5, -4.5], [14.5, -9.5], [18, -7.5]]; // 百货/杂货在商业街前排（与地块排 z=-11.5 留足间距不压地块），食堂/图书馆/镇政厅归东侧公共区
   town.publicBuildings.forEach((b, i) => {
     const h = publicHouse(b, i);
     h.position.set(pubPos[i][0], 0, pubPos[i][1]);
@@ -751,8 +751,8 @@ function buildScene() {
     if (row === 1) return [-16 + col * 4.6, 16.5];       // 田园区：西南远郊
     return [-13.5 + col * 4.8, 9.5];                     // 居民区：南侧前排，不被挡
   };
-  const occupied = (()=>{const c={shop:0,pastoral:0,free:0},row={shop:0,pastoral:1,free:2},set=new Set();
-    town.residents.forEach(r=>{const k=row[r.lifestyle]!==undefined?r.lifestyle:'free';set.add(row[k]*6+Math.min(c[k]++,5));});return set;})();
+  // 地块坐标唯一真源：房屋、空地牌、门牌全部只读 API plotIndex，不再按 lifestyle 顺序重排
+  const occupied = new Set(town.residents.map((r) => r.plotIndex).filter((i) => Number.isInteger(i) && i >= 0 && i < town.plots));
   // 放射大道：广场向外四条主街 + 路灯
   [0, Math.PI/2, Math.PI, Math.PI*1.5].forEach((a)=>{
     const ave = box(1.6,.06,11,0xe8d9b0,Math.cos(a)*11,.045,Math.sin(a)*11,{cast:false});
@@ -777,7 +777,7 @@ function buildScene() {
     { key: "pastoral", name: "田园农耕区", row: 1, z: 16.5, band: 0x7cb84e, signBg: "#2f5d3a", road: 0xb08954 },
     { key: "free", name: "居民区", row: 2, z: 9.5, band: 0x7ec8ee, signBg: "#1d4e6e", road: 0xe3d7bd },
   ];
-  const zoneOf = (r) => ZONES.find((zz) => zz.key === r.lifestyle) || ZONES[2];
+  const zoneOf = (r) => ZONES[Math.floor((Number.isInteger(r.plotIndex) ? r.plotIndex : 12) / 6)] || ZONES[2]; // 分区由 plotIndex 决定，与后端 zone 一致
   function zoneSign(text, x, z, bg, ry = 0) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
     [-1.05, 1.05].forEach((px) => g.add(cyl(.07, .09, 2.3, 0x6b4226, px, 1.15, 0)));
@@ -839,13 +839,12 @@ function buildScene() {
     scene.add(cyl(.16, .16, .05, 0xc9a227, x, .07, z, { seg: 14, cast: false }));
   }
 
-  // 镇民：按活法归区摆正（shop→商业街，pastoral→田园区，free→居民区）
+  // 镇民：房屋落在自己的 plotIndex 地块上（唯一真源）
   const walkers = [];
-  const zoneSlot = { shop: 0, pastoral: 0, free: 0 };
   town.residents.forEach((r, i) => {
     const zz = zoneOf(r);
-    const slot = Math.min(zoneSlot[zz.key]++, 5);
-    const plotIdx = zz.row * 6 + slot;
+    const plotIdx = Number.isInteger(r.plotIndex) ? r.plotIndex : 12;
+    const slot = plotIdx % 6;
     const [x, z] = plotPos(plotIdx);
     const h = residentHouse(r, i);
     h.position.set(x, 0, z);
