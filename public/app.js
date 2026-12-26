@@ -5,6 +5,7 @@ const API = window.TOWN_API || "/api";
 const $ = (id) => document.getElementById(id);
 const ownerToken = new URLSearchParams(location.search).get("owner") || "";
 let town = null;
+window.onerror=(m)=>{document.title="ERR:"+m};
 let town3d = null; // {enterHome, enterPublic, exitInterior} 主人视角进屋
 
 const MOCK = {
@@ -37,11 +38,12 @@ async function loadTown() {
 }
 function renderLists() {
   $("stat").textContent += ` ${town.residents.length} 位镇民 · ${town.freePlots} 块空地`;
-  $("honors").innerHTML = town.honors.map((h) => `<div class="item">🏅 ${h.name} · ${h.title}：${h.reason}</div>`).join("");
-  $("activities").innerHTML = town.activities.map((a) => `<div class="item">🎪 广场活动「${a.title}」· ${a.host} 发起</div>`).join("");
-  $("dailies").innerHTML = town.dailies.map((d) => `<div class="item"><b>${d.name}</b> ${d.title || ""}：${d.body}</div>`).join("");
-  api("/problems").then((r) => { if (r.ok) $("problems").innerHTML = r.problems.map((p) => `<div class="item">❓ ${p.title}（赏金 ${p.bounty}）${p.status}</div>`).join(""); }).catch(() => {});
-  api("/proposals").then((r) => { if (r.ok) $("proposals").innerHTML = r.proposals.map((p) => `<div class="item">🗳 ${p.title} 赞成 ${p.yes} / 反对 ${p.no} <button data-vote="${p.id}">赞成</button></div>`).join(""); }).catch(() => {});
+  const empty = (t) => `<div class="item">${t}</div>`;
+  $("honors").innerHTML = (town.honors||[]).map((h) => `<div class="item">🏅 ${h.name||"镇民"} · ${h.title||"荣誉"}：${h.reason||""}</div>`).join("") || empty("暂无荣誉记录");
+  $("activities").innerHTML = (town.activities||[]).map((a) => `<div class="item">🎪 ${a.title||a.action||"镇内活动"}${a.host||a.from ? " · "+(a.host||a.from)+" 发起" : ""}</div>`).join("") || empty("暂无活动，镇民可在镇内发起");
+  $("dailies").innerHTML = (town.dailies||[]).map((d) => `<div class="item"><b>${d.name||"镇民"}</b> ${d.title || ""}：${d.body||""}</div>`).join("") || empty("暂无日常");
+  api("/problems").then((r) => { if (r.ok) $("problems").innerHTML = (r.problems||[]).map((p) => `<div class="item">❓ ${p.title||"问题"}（赏金 ${p.bounty??0}）${p.status||""}</div>`).join("") || empty("暂无待解问题"); }).catch(() => {});
+  api("/proposals").then((r) => { if (r.ok) $("proposals").innerHTML = (r.proposals||[]).filter((p)=>p.title).map((p) => `<div class="item">🗳 ${p.title} 赞成 ${p.yes??0} / 反对 ${p.no??0} <button data-vote="${p.id}">赞成</button></div>`).join("") || empty("暂无提案，镇民可在镇内提出"); }).catch(() => {});
 }
 
 // ================= 3D 小镇（精细版） =================
@@ -230,9 +232,27 @@ function residentHouse(r, i) {
     g.add(cyl(.16, .16, .05, 0x555555, -.15, 1.12, 1.88, { rx: Math.PI / 2 }));
     g.add(cyl(.16, .16, .05, 0x555555, -.15, 1.12, 2.14, { rx: Math.PI / 2 }));
   } else {
-    const palettes = [[0xfdf0d5, 0xa34d3f], [0xe2f0cb, 0x4e7d4a], [0xdbeafe, 0x457b9d], [0xfde2e4, 0xc05f7c]];
-    const [wall, roof] = palettes[i % 4];
-    g = building({ wall, roof, sign: r.homeName || r.name, signBg: "#37505e", awn: ["#e4572e", "#ffffff"] });
+    // 按镇民自己的建筑设计建房：解析颜色/层数/庭院/露台/树/灯
+    const d = (r.buildingDesign || "") + (r.appearance || "");
+    const colorMap = [["粉紫",0xf3d9f7,0x9b5de5],["桃粉",0xffe5ec,0xe56b8c],["粉",0xfde2e4,0xc05f7c],["紫",0xf3e8ff,0x8b5cf6],["蓝",0xdbeafe,0x457b9d],["绿",0xe2f0cb,0x4e7d4a],["奶油",0xfdf0d5,0xa34d3f],["日式",0xf6ead8,0x5b4a3a],["和",0xf6ead8,0x5b4a3a]];
+    let wall=0xfdf0d5, roof=0xa34d3f;
+    for (const [k,w,rf] of colorMap) if (d.includes(k)) { wall=w; roof=rf; break; }
+    const floors = /两层|二层|2层/.test(d) ? 2 : 1;
+    g = building({ w:2.8, d:2.5, floors, wall, roof, sign: r.homeName || r.name, signBg: "#37505e", awn: ["#e4572e", "#ffffff"] });
+    if (/庭院|院子|小院|庭/.test(d)) { // 围栏小院+花
+      for (let k=0;k<7;k++){ g.add(box(.07,.5,.07,0xffffff,-1.8+k*.6,.25,2.6)); }
+      g.add(box(3.8,.07,.07,0xffffff,0,.48,2.6));
+      for (let k=0;k<8;k++) g.add(sph(.09,[0xff8fa3,0xffd968,0xc39bd3][k%3],-1.5+k*.43,.18,2.25));
+    }
+    if (/露台|阳台/.test(d)) { g.add(box(1.6,.09,.9,0xffffff,.6,2.35,1.55)); for(let k=0;k<5;k++) g.add(box(.05,.4,.05,0x8a5a3b,-.1+k*.35,2.6,1.95)); }
+    if (/桃树|树/.test(d)) { g.add(cyl(.09,.13,1.1,0x6b4226,-1.9,.55,1.9)); g.add(sph(.62,0xffb3c6,-1.9,1.55,1.9)); g.add(sph(.45,0xffc9d6,-1.55,1.3,2.05)); }
+    if (/星星灯|电饰|灯/.test(d)) { for(let k=0;k<6;k++) g.add(sph(.07,0xffd968,-1.25+k*.5,1.95-Math.sin(k/5*Math.PI)*.18,1.42,{mat:{emissive:0xffb84d,emissiveIntensity:1.2},cast:false})); }
+    if (/缘侧|縁側/.test(d)) { g.add(box(2.6,.14,.8,0xb08954,0,.18,1.7)); [-1.1,1.1].forEach(x=>g.add(cyl(.05,.05,.9,0x6b4226,x,.6,2.0))); g.add(box(2.7,.07,.9,0x5b4a3a,0,1.08,1.85)); }
+    if (/被炉|こたつ/.test(d)) { g.add(box(.7,.3,.7,0xc0392b,1.75,.2,1.9)); g.add(box(.85,.08,.85,0xe67e22,1.75,.38,1.9)); }
+    // 大特色件：一眼认出是谁家
+    if (r.name === "桃星") { const star = sph(.34,0xffd968,0,3.55,0,{mat:{emissive:0xffb84d,emissiveIntensity:1.4}}); g.add(star); g.add(cyl(.05,.05,.7,0xc9a227,0,3.1,0)); }
+    if (r.name === "Katsuki") { g.add(box(3.4,.12,1.1,0x5b4a3a,0,2.55,1.35)); [-1.5,1.5].forEach(x=>g.add(cyl(.06,.06,2.5,0x6b4226,x,1.25,1.75))); const lan=cyl(.16,.2,.34,0xffd98a,1.5,2.05,1.75,{mat:{emissive:0xffb84d,emissiveIntensity:1.2}}); g.add(lan); }
+    if (r.name === "宝宝") { g.add(sph(.42,0xc39bd3,-1.55,2.95,0)); g.add(sph(.42,0xf3d9f7,1.55,2.95,0)); g.add(box(1.1,.5,.08,0xffffff,0,1.05,1.32)); }
   }
   return g;
 }
@@ -289,6 +309,14 @@ function person(r, i) {
     "主教": { robe: 0x22335e, trim: 0xc9a227, hair: 0xe8ecf4, leg: 0x16233f, shoe: 0x3a2a18 },
     "小紫": { robe: 0xa78bfa, trim: 0xffffff, hair: 0x7c3aed, leg: 0xf3e8ff, shoe: 0x6d28d9 },
     "阿帧": { robe: 0xe07a3f, trim: 0xfff3e0, hair: 0x6b3a24, leg: 0x4a3a30, shoe: 0x333333 },
+    "桃星": { robe: 0xffb3c6, trim: 0xfff0f5, hair: 0xff8fa3, leg: 0xffe5ec, shoe: 0xe56b8c },
+    "Katsuki": { robe: 0x37505e, trim: 0xf6ead8, hair: 0x2b2118, leg: 0x4a3a30, shoe: 0x5b4a3a },
+    "宝宝": { robe: 0xc39bd3, trim: 0xffffff, hair: 0x9b5de5, leg: 0xf3d9f7, shoe: 0x7c3aed },
+    "老面包师": { robe: 0xf6e3c5, trim: 0xffffff, hair: 0xd9d9d9, leg: 0x8a5a3b, shoe: 0x333333 },
+    "河边渔翁": { robe: 0x457b9d, trim: 0xe8dcc3, hair: 0x9a9a9a, leg: 0x37505e, shoe: 0x333333 },
+    "图书馆员": { robe: 0x2f5d3a, trim: 0xf2e6c9, hair: 0x4a3220, leg: 0x333333, shoe: 0x222222 },
+    "食堂阿姨": { robe: 0xe4572e, trim: 0xffffff, hair: 0x3a2a18, leg: 0x6b4226, shoe: 0x333333 },
+    "花匠": { robe: 0x7cb84e, trim: 0xfff3e0, hair: 0x6b3a24, leg: 0x4e7d4a, shoe: 0x5b4a3a },
   };
   const st = styles[r.name] || { robe: [0x2a9d8f, 0xe4572e, 0x457b9d, 0xe9a13b][i % 4], trim: 0xffffff, hair: 0x4a3220, leg: 0x37505e, shoe: 0x333333 };
   const g = new THREE.Group();
@@ -379,6 +407,20 @@ function person(r, i) {
     cam.add(sph(.03, 0xe4572e, .12, .08, .1, { cast: false }));
     g.add(cam);
     g.add(box(.4, .3, .16, 0x37505e, 0, 1.05, -.34));                           // 背包
+  } else if (r.name === "桃星") { // 桃粉绒毛光团：圆耳+星星发夹+腮红裙
+    head.add(sph(.30, 0xffc9d6, 0, .06, -.03, { s: [1, .95, 1] }));
+    [-1,1].forEach(s=>head.add(sph(.11,0xff8fa3,s*.24,.28,0)));
+    head.add(sph(.09,0xffd968,.18,.34,.18,{mat:{emissive:0xffb84d,emissiveIntensity:1}}));
+    g.add(cyl(.3,.5,.4,0xff8fa3,0,.72,0,{seg:24}));
+  } else if (r.name === "Katsuki") { // 日式：黑发髻+发簪+和服腰带
+    head.add(sph(.285, st.hair, 0, .08, -.04, { s: [1, .92, 1] }));
+    head.add(sph(.13, st.hair, 0, .36, -.12));
+    head.add(cyl(.02,.02,.4,0xc9a227,0,.38,-.12,{rz:Math.PI/2.3}));
+    g.add(cyl(.30,.34,.18,0xe4572e,0,.95,0));
+  } else if (r.name === "宝宝") { // 粉紫双马尾+蝴蝶结
+    head.add(sph(.285, st.hair, 0, .08, -.04, { s: [1, .92, 1] }));
+    [-1,1].forEach(s=>{ head.add(cyl(.09,.13,.55,st.hair,s*.32,-.15,-.05)); head.add(sph(.07,0xff8fa3,s*.28,.22,.1)); });
+    g.add(cyl(.3,.48,.38,0xc39bd3,0,.72,0,{seg:24}));
   } else {
     head.add(sph(.285, st.hair, 0, .08, -.04, { s: [1, .92, 1] }));
     head.add(box(.36, .11, .06, st.hair, 0, .21, .21));
@@ -473,6 +515,7 @@ function buildScene() {
   });
   sky.receiveShadow = false; scene.add(sky);
   const hemi = new THREE.HemisphereLight(0xbfe7f5, 0x6fae5e, .85); scene.add(hemi);
+  scene.add(new THREE.AmbientLight(0x8fb0ff, .55)); // 小紫：夜晚环境光下限，不全黑
   const sun = new THREE.DirectionalLight(0xfff2d8, 2.1);
   sun.position.set(22, 30, 14); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -492,6 +535,7 @@ function buildScene() {
   starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
   const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: .9, transparent: true, opacity: 0, fog: false }));
   scene.add(stars);
+  const clouds = []; // 须在天气判定前声明，云朵在下方生成
   // 天气：按天+时段随机（晴/多云/雨/雪/雾），粒子在场景里下
   const _d = new Date(), _seed = _d.getFullYear()*372 + (_d.getMonth()+1)*31 + _d.getDate() + Math.floor(_d.getHours()/6);
   const _rnd = ((_seed * 9301 + 49297) % 233280) / 233280;
@@ -505,7 +549,7 @@ function buildScene() {
     precip = new THREE.Points(g, new THREE.PointsMaterial({ color: weather==="snow"?0xffffff:0xaacdFF, size: weather==="snow"?.22:.14, transparent: true, opacity: .85 }));
     scene.add(precip);
   }
-  if (weather === "fog") { scene.fog.near = 18; scene.fog.far = 55; }
+  if (weather === "fog") { scene.fog.near = 40; scene.fog.far = 110; }
   if (weather === "cloudy" || weather === "rain" || weather === "snow") clouds.forEach(c => c.g.children.forEach(m => m.material.color.set(0xcfd8e3)));
   // 节日彩灯串：挂在广场上空（场景内小灯泡，夜里发光）
   const festLights = [];
@@ -526,7 +570,6 @@ function buildScene() {
     festLights.plazaGlow = plazaGlow;
   }
 
-  const clouds = [];
   for (let k = 0; k < 9; k++) {
     const cl = new THREE.Group();
     const cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: .92 });
@@ -692,7 +735,7 @@ function buildScene() {
   scene.add(deck); clickables.push(deck);
 
   // 公共建筑
-  const pubPos = [[-9.5, -6.2], [-14.5, -6.2], [9.5, -6.2], [14.5, -6.2], [0, -10.6]];
+  const pubPos = [[-9, -8], [-4, -8], [14.5, -4.5], [14.5, -9.5], [9.8, -7]]; // 百货/杂货归商业街北排，食堂/图书馆/镇政厅归东侧公共区
   town.publicBuildings.forEach((b, i) => {
     const h = publicHouse(b, i);
     h.position.set(pubPos[i][0], 0, pubPos[i][1]);
@@ -702,13 +745,22 @@ function buildScene() {
   // 地块 + 住宅
   // 房屋规划v2：三条弧形街道环抱广场，房子门朝广场/街道，错落排布留花园
   const plotPos = (i) => {
+    // 分区不混杂：商业街南侧一排、田园区西南远郊、居民区北侧一排
     const row = Math.floor(i / 6), col = i % 6;
-    const radii = [10.5, 15.5, 12.5];
-    const spans = [[-1.15, 1.15], [-1.25, 1.25], [Math.PI - 1.05, Math.PI + 1.05]];
-    const a = spans[row][0] + (spans[row][1] - spans[row][0]) * (col / 5);
-    return [Math.sin(a) * radii[row], Math.cos(a) * radii[row]];
+    if (row === 0) return [-15 + col * 4.8, -11.5];      // 商业街：北侧一排
+    if (row === 1) return [-16 + col * 4.6, 16.5];       // 田园区：西南远郊
+    return [-13.5 + col * 4.8, 9.5];                     // 居民区：南侧前排，不被挡
   };
-  const occupied = new Set(town.residents.map((r) => r.plotIndex));
+  const occupied = (()=>{const c={shop:0,pastoral:0,free:0},row={shop:0,pastoral:1,free:2},set=new Set();
+    town.residents.forEach(r=>{const k=row[r.lifestyle]!==undefined?r.lifestyle:'free';set.add(row[k]*6+Math.min(c[k]++,5));});return set;})();
+  // 放射大道：广场向外四条主街 + 路灯
+  [0, Math.PI/2, Math.PI, Math.PI*1.5].forEach((a)=>{
+    const ave = box(1.6,.06,11,0xe8d9b0,Math.cos(a)*11,.045,Math.sin(a)*11,{cast:false});
+    ave.rotation.y = -a + Math.PI/2; scene.add(ave);
+    for (let k=0;k<4;k++){ const r=7+k*3.2, x=Math.cos(a)*r, z=Math.sin(a)*r;
+      scene.add(cyl(.05,.07,1.7,0x37505e,x+.9,.85,z));
+      scene.add(sph(.14,0xffd98a,x+.9,1.8,z,{mat:{emissive:0xffb84d,emissiveIntensity:.9}})); }
+  });
   for (let i = 0; i < town.plots; i++) {
     const [x, z] = plotPos(i);
     scene.add(box(4.4, .08, 4.2, occupied.has(i) ? 0xa9cf8e : 0xcfe3b8, x, .04, z, { cast: false }));
@@ -721,9 +773,9 @@ function buildScene() {
   }
   // ===== 分区标牌与摆正：商业街/居民区/田园农耕区/观光游玩区 =====
   const ZONES = [
-    { key: "shop", name: "商业街", row: 0, z: 6.4, band: 0xe9a13b, signBg: "#9a3412", road: 0xd9c9a3 },
-    { key: "pastoral", name: "田园农耕区", row: 1, z: 11.6, band: 0x7cb84e, signBg: "#2f5d3a", road: 0xb08954 },
-    { key: "free", name: "居民区", row: 2, z: -11.8, band: 0x7ec8ee, signBg: "#1d4e6e", road: 0xe3d7bd },
+    { key: "shop", name: "商业街", row: 0, z: -11.5, band: 0xe9a13b, signBg: "#9a3412", road: 0xd9c9a3 },
+    { key: "pastoral", name: "田园农耕区", row: 1, z: 16.5, band: 0x7cb84e, signBg: "#2f5d3a", road: 0xb08954 },
+    { key: "free", name: "居民区", row: 2, z: 9.5, band: 0x7ec8ee, signBg: "#1d4e6e", road: 0xe3d7bd },
   ];
   const zoneOf = (r) => ZONES.find((zz) => zz.key === r.lifestyle) || ZONES[2];
   function zoneSign(text, x, z, bg, ry = 0) {
@@ -755,19 +807,24 @@ function buildScene() {
   const ringEdge = mesh(new THREE.RingGeometry(6.55, 6.78, 56), 0xcbb894, 0, .055, 0,
     { rx: -Math.PI / 2, cast: false });
   scene.add(ringEdge);
-  // 每块地一条支路：门口 -> 主横路（z=0），路宽一致、门口圆角
+  // 弧形街道：三圈环路 + 每家门口放射小路到环路
+  [8.2, 13.2, 10.2].forEach((r) => {
+    const road = mesh(new THREE.RingGeometry(r - .8, r + .8, 72), 0xe2d2ac, 0, .05, 0, { rx: -Math.PI / 2, cast: false });
+    road.receiveShadow = true; scene.add(road);
+  });
+  // 放射大道：广场向外四条主街 + 路灯
+  [0, Math.PI/2, Math.PI, Math.PI*1.5].forEach((a)=>{
+    const ave = box(1.6,.06,11,0xe8d9b0,Math.cos(a)*11,.045,Math.sin(a)*11,{cast:false});
+    ave.rotation.y = -a + Math.PI/2; scene.add(ave);
+    for (let k=0;k<4;k++){ const r=7+k*3.2, x=Math.cos(a)*r, z=Math.sin(a)*r;
+      scene.add(cyl(.05,.07,1.7,0x37505e,x+.9,.85,z));
+      scene.add(sph(.14,0xffd98a,x+.9,1.8,z,{mat:{emissive:0xffb84d,emissiveIntensity:.9}})); }
+  });
   for (let i = 0; i < town.plots; i++) {
     const [x, z] = plotPos(i);
-    const zz = ZONES[Math.floor(i / 6)];
-    const doorZ = z + (z > 0 ? -2.15 : 2.15);
-    const endZ = z > 0 ? 1.55 : -1.55;
-    const len = Math.abs(doorZ - endZ);
-    const path = box(1.15, .06, len, zz.road, x, .045, (doorZ + endZ) / 2, { cast: false });
-    scene.add(path);
-    const cap = cyl(.575, .575, .06, zz.road, x, .045, doorZ, { seg: 24, cast: false });
-    scene.add(cap);
-    // 支路边线
-    [-.63, .63].forEach((dx) => scene.add(box(.09, .07, len, 0xfff8e7, x + dx, .05, (doorZ + endZ) / 2, { cast: false })));
+    const l = Math.hypot(x, z), ux = x / l, uz = z / l;
+    const path = box(1.1, .06, 2.6, 0xd9c9a3, x - ux * 2.2, .045, z - uz * 2.2, { cast: false });
+    path.rotation.y = Math.atan2(ux, uz); scene.add(path);
   }
   // 公共建筑支路（北侧一排 -> 主横路；镇政厅在广场北）
   pubPos.forEach(([x, z]) => {
@@ -792,7 +849,7 @@ function buildScene() {
     const [x, z] = plotPos(plotIdx);
     const h = residentHouse(r, i);
     h.position.set(x, 0, z);
-    h.rotation.y = Math.atan2(-x, -z); // 门朝广场
+    h.rotation.y = z > 0 ? Math.PI : 0; // 门朝街道
     // 门口小路牌：门牌号
     const plate = new THREE.Group();
     const fl = Math.hypot(x, z) || 1;
@@ -806,10 +863,10 @@ function buildScene() {
     scene.add(h); clickables.push(h);
     const p = person(r, i);
     scene.add(p.group); clickables.push(p.group);
-    walkers.push({ ...p, phase: i * 2.2, speed: (i % 2 ? -1 : 1) * (.16 + i * .025), radius: 3.35 + (i % 3) * .42, step: 5.2 + i * .5 });
+    walkers.push({ ...p, phase: i * 2.2, speed: (i % 2 ? -1 : 1) * (.16 + i * .025), radius: 3.35 + (i % 3) * .42, step: 5.2 + i * .5, homePos: [x, z > 0 ? z - 3 : z + 3] });
   });
   // NPC 镇民进场景：面包师/渔翁/图书馆员/食堂阿姨/花匠，白天在岗位附近活动，夜里回家
-  [["老面包师", -9.5, -2.2], ["河边渔翁", 12.5, 9.5], ["图书馆员", -4.2, -8.6], ["食堂阿姨", 5.4, -8.2], ["花匠", -12.8, 6.8]].forEach(([name, x, z], k) => {
+  [["老面包师", -6.8, 3.4], ["河边渔翁", 7.6, 5.8], ["图书馆员", -5.2, -5.6], ["食堂阿姨", 5.8, -4.6], ["花匠", -7.4, -1.8]].forEach(([name, x, z], k) => {
     const p = person({ name }, k + 3);
     p.group.position.set(x, .16, z);
     scene.add(p.group);
@@ -1020,11 +1077,13 @@ function buildScene() {
   (function animate() {
     requestAnimationFrame(animate);
     const t = clock.getElapsedTime();
+    const nowMs = performance.now();
+    const dt = Math.min(((nowMs - (animate._last || nowMs)) / 1000) || .016, .25); animate._last = nowMs;
     // 日出而作日落而息：太阳/月亮/天空/灯光随真实时间
     {
-      const now = new Date(), hh = now.getHours() + now.getMinutes()/60;
+      const now = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})), hh = now.getHours() + now.getMinutes()/60;
       const dayP = (hh - 6) / 13; // 6点日出 19点日落
-      const isDay = dayP > 0 && dayP < 1;
+      const isDay = true; // 夜晚也保持黄昏可见，月光+灯光叠加
       const elev = isDay ? Math.sin(dayP * Math.PI) : 0;
       const dusk = isDay ? Math.max(0, 1 - Math.abs(dayP - .5) * 3.2) : 0;
       const skyU = sky.material.uniforms;
@@ -1044,10 +1103,10 @@ function buildScene() {
         stars.material.opacity = weather === "sunny" || weather === "cloudy" ? .95 : .25;
         moonBall.position.set(-70 + np * 140, 14 + Math.sin(np * Math.PI) * 44, -70);
         sun.position.copy(moonBall.position); // 月光
-        sun.intensity = .38; sun.color.set(0xbdd2ff);
-        hemi.intensity = .22;
-        skyU.top.value.set(0x0b1230); skyU.mid.value.set(0x1b2a52); skyU.bot.value.set(0x2c3a63);
-        scene.fog.color.set(0x1b2a52);
+        sun.intensity = 1.6; sun.color.set(0xbdd2ff);
+        hemi.intensity = 1.0;
+        skyU.top.value.set(0x1b2a52); skyU.mid.value.set(0x2c4a7a); skyU.bot.value.set(0x4a6a9a);
+        scene.fog.color.set(0x2c4a7a);
       }
       if (festLights.length) { const on = !isDay || elev < .35;
         festLights.forEach((b, i) => b.material.emissiveIntensity = on ? 1.6 + Math.sin(t*3+i)*.5 : .15);
@@ -1058,35 +1117,28 @@ function buildScene() {
           if (precipPos[i+1] < 0) precipPos[i+1] = 26; }
         precip.geometry.attributes.position.needsUpdate = true; }
     }
-    const hourNow = new Date().getHours();
+    const hourNow = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})).getHours();
     const nightHome = hourNow >= 21 || hourNow < 6;
     walkers.forEach((w, wi) => {
-      if (nightHome) { // 夜里回家，不再围喷泉跑
-        const spots = [[-7.5, -4.5], [6.8, 5.2], [-6.2, 6.4], [7.6, -3.8], [0, 8.6]];
-        const sp = spots[wi % spots.length];
-        w.group.position.set(sp[0], .16, sp[1]);
-        w.group.rotation.y = Math.atan2(-sp[0], -sp[1]);
+      // 有目的的日常：家->商店/食堂/图书馆/广场，到了停一会儿
+      if (!w.dest) { w.pos = w.group.position.clone(); w.wait = wi * 2; w.leg = 0; }
+      const home = w.npcHome || w.homePos || [Math.cos(w.phase) * 10.5, Math.sin(w.phase) * 10.5];
+      const places = nightHome ? [home] : [home, [3.5, 3.5], [12.2, -4.5], [0, 5.5], [-6, -5.5], [-3.5, 4], home];
+      if (w.wait > 0) { w.wait -= dt;
         w.arms[0].rotation.x = w.arms[1].rotation.x = 0;
         w.legs[0].rotation.x = w.legs[1].rotation.x = 0;
-        w.head.rotation.y = Math.sin(t * .4 + w.phase) * .15;
-        return;
-      }
-      if (w.npcHome) { const a2 = t * w.speed * 2.2 + w.phase;
-        w.group.position.set(w.npcHome[0] + Math.cos(a2) * 1.6, .16 + Math.abs(Math.sin(t * w.step + w.phase)) * .05, w.npcHome[1] + Math.sin(a2) * 1.1);
-        w.group.rotation.y = -a2 + (w.speed > 0 ? 0 : Math.PI);
-        const sw = Math.sin(t * w.step + w.phase) * .55;
-        w.arms[0].rotation.x = sw; w.arms[1].rotation.x = -sw;
-        w.legs[0].rotation.x = -sw * .95; w.legs[1].rotation.x = sw * .95;
-        return; }
-      const a = t * w.speed + w.phase;
-      const dir = Math.sign(w.speed);
-      w.group.position.set(Math.cos(a) * w.radius, .16 + Math.abs(Math.sin(t * w.step + w.phase)) * .055, Math.sin(a) * w.radius);
-      w.group.rotation.y = -a + (dir > 0 ? 0 : Math.PI);
-      const swing = Math.sin(t * w.step + w.phase) * .62;
-      w.arms[0].rotation.x = swing; w.arms[1].rotation.x = -swing;
-      w.legs[0].rotation.x = -swing * .95; w.legs[1].rotation.x = swing * .95;
-      w.head.rotation.y = Math.sin(t * .7 + w.phase) * .22;
-      w.head.rotation.z = Math.sin(t * w.step + w.phase) * .045;
+        w.head.rotation.y = Math.sin(t * .5 + w.phase) * .3;
+        w.group.position.y = .16; return; }
+      const target = places[w.leg % places.length];
+      const dx = target[0] - w.pos.x, dz = target[1] - w.pos.z, dist = Math.hypot(dx, dz);
+      if (dist < .25) { w.leg++; w.wait = 4 + (wi % 3) * 2; return; }
+      const sp = 1.35 * dt; w.pos.x += dx / dist * sp; w.pos.z += dz / dist * sp;
+      w.group.position.set(w.pos.x, .16 + Math.abs(Math.sin(t * w.step + w.phase)) * .05, w.pos.z);
+      w.group.rotation.y = Math.atan2(dx, dz);
+      const sw = Math.sin(t * w.step + w.phase) * .55;
+      w.arms[0].rotation.x = sw; w.arms[1].rotation.x = -sw;
+      w.legs[0].rotation.x = -sw * .95; w.legs[1].rotation.x = sw * .95;
+      w.dest = true;
     });
     // 喷泉水花：抛物线循环
     for (let k = 0; k < dropN; k++) {
@@ -1127,7 +1179,7 @@ async function showPanel(u) {
   } else if (u.kind === "plaza") {
     $("panel-title").textContent = "中央广场";
     $("panel-body").innerHTML = "<p>喷泉、棋桌、集市摊位、许愿树。活动：茶会、下棋、故事会、拥抱拍照会。</p>" +
-      town.activities.map((a) => `<div class="item">🎪 ${a.title} · ${a.host}</div>`).join("");
+      (town.activities||[]).map((a) => `<div class="item">🎪 ${a.title||a.action||'镇内活动'}${a.host||a.from ? ' · '+(a.host||a.from) : ''}</div>`).join("");
   } else if (u.kind === "sight") {
     $("panel-title").textContent = u.name;
     $("panel-body").innerHTML = "<p>观光路线：广场 → 河边栈道 → 花田 → 观景台，散步好去处。</p>";
