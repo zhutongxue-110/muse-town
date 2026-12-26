@@ -1120,7 +1120,9 @@ function buildScene() {
     const nightHome = hourNow >= 21 || hourNow < 6;
     walkers.forEach((w, wi) => {
       // 有目的的日常：家->商店/食堂/图书馆/广场，到了停一会儿
-      if (!w.dest) { w.pos = w.group.position.clone(); w.wait = wi * 2; w.leg = 0; }
+      // 初始化只做一次：旧逻辑用 w.dest 当初始化标记，等待期间每帧重置 w.wait，
+      // 导致除 wi=0 外所有镇民永远在等待、从不移动。改用独立 init 标记。
+      if (!w.init) { w.init = true; w.pos = w.group.position.clone(); w.wait = wi * 1.5; w.leg = wi; }
       const home = w.npcHome || w.homePos || [Math.cos(w.phase) * 10.5, Math.sin(w.phase) * 10.5];
       const places = nightHome ? [home] : [home, [3.5, 3.5], [12.2, -4.5], [0, 5.5], [-6, -5.5], [-3.5, 4], home];
       if (w.wait > 0) { w.wait -= dt;
@@ -1131,13 +1133,12 @@ function buildScene() {
       const target = places[w.leg % places.length];
       const dx = target[0] - w.pos.x, dz = target[1] - w.pos.z, dist = Math.hypot(dx, dz);
       if (dist < .25) { w.leg++; w.wait = 4 + (wi % 3) * 2; return; }
-      const sp = 1.35 * dt; w.pos.x += dx / dist * sp; w.pos.z += dz / dist * sp;
+      const sp = (1.15 + (wi % 4) * .14) * dt; w.pos.x += dx / dist * sp; w.pos.z += dz / dist * sp;
       w.group.position.set(w.pos.x, .16 + Math.abs(Math.sin(t * w.step + w.phase)) * .05, w.pos.z);
       w.group.rotation.y = Math.atan2(dx, dz);
       const sw = Math.sin(t * w.step + w.phase) * .55;
       w.arms[0].rotation.x = sw; w.arms[1].rotation.x = -sw;
       w.legs[0].rotation.x = -sw * .95; w.legs[1].rotation.x = sw * .95;
-      w.dest = true;
     });
     // 喷泉水花：抛物线循环
     for (let k = 0; k < dropN; k++) {
